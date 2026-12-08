@@ -4,11 +4,13 @@
 #            （うまくいった日は出さない＝院長決定 2026-11-15）。本体は非公開リポジトリの apotool/eufy_watch.py
 # 【いつ動く】30分ごと｜cybozu-bot の bot.yml（Cron-job.org「サイボウズBot」30分ごと）の最後のステップがここを起こす
 #            （Cron-job.org は12件の上限のため相乗り。このリポジトリは公開＝実行時間の無料枠を使わない）
-# 【同梱】なし
+# 【同梱】SwitchBot オフラインの見張り（下の【相乗り】・2026-12-08）
 # 【宛先】軸ライン（既存Bot 12266491・LW_JIKU_CH・2026-11-19〜）。夜（21〜7時）と休診日は送らず、次の診療日の朝に1通にまとめる
 #        EUFY_STAFF_POST が 1 でないあいだは試運転＝全部を院長DMへ【試運転】付きで送る
 #        見張りが止まった・掃除中のまま3時間以上・スタッフで直せない故障は院長DM（失敗通知Bot 12789558）
-#        うちロボがアカウントに出ない・ログインできない・掃除中3時間はシノ個人にも（既存Bot・診療日7〜21時・2026-12-08）
+#        うちロボがアカウントに出ない・ログインできない・掃除中3時間はシノ個人にも（既存Bot・診療日7〜21時・直るまで1時間ごと・2026-12-08）
+# 【相乗り】SwitchBot オフラインの見張り（apotool/switchbot_battery.py --offline-watch・2026-12-08 院長「改善するまで通知を送り続けて」）
+#          101のハブ・機器がオフラインのあいだ、診療日の7〜21時にシノ個人へ1時間ごと。見つけた回・直った回は院長DMへ1行
 # 【状態】前回までの様子（掃除の記録・知らせ済みの問題）は Actions のキャッシュで次の回へ引き継ぐ
 # 【試し】no_notify=true で何も送らない（文面はログに [試し・未送信]。成功した回のログは emit.sh が中身を伏せる）
 # ==========================================================
@@ -45,6 +47,8 @@ jobs:
             eufy_watch.py
             lw_local.py
             lw_notify.py
+            run_ping.py
+            switchbot_battery.py
             shime_monthly_report.py
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
@@ -76,6 +80,31 @@ jobs:
           python -u app/eufy_watch.py > /tmp/step.log 2>&1
           code=$?
           bash runner/emit.sh "$code" /tmp/step.log
+      # SwitchBot オフラインの見張り（相乗り）。ロボの見張りが失敗していても動かす。
+      # 本体は読めない・送れないを自分で院長DMへ知らせて 0 で終わる。それでも落ちたら（部品不足など）ここで失敗通知Botへ。
+      # ロボの見張りの失敗と混ざらないよう、このステップはジョブを失敗にしない
+      - name: SwitchBot オフラインの見張り
+        if: always()
+        env:
+          SWITCHBOT_TOKEN:  ${{ secrets.SWITCHBOT_TOKEN }}
+          SWITCHBOT_SECRET: ${{ secrets.SWITCHBOT_SECRET }}
+          LW_PRIVATE_KEY:   ${{ secrets.LW_PRIVATE_KEY }}
+          LW_CLIENT_SECRET: ${{ secrets.LW_CLIENT_SECRET }}
+          MASK_NAMES:       ${{ secrets.MASK_NAMES }}
+          NOTIFY:           ${{ inputs.no_notify == 'true' && '0' || '1' }}
+          SWB_STATE:        ${{ github.workspace }}/eufy_state/switchbot.json
+        run: |
+          mkdir -p eufy_state
+          set +e
+          (cd app && python -u switchbot_battery.py --offline-watch) > /tmp/swb.log 2>&1
+          code=$?
+          bash runner/emit.sh "$code" /tmp/swb.log
+          now=$(date +%s); last=$(cat eufy_state/swb_fallback_at 2>/dev/null || echo 0)
+          if [ "$code" -ne 0 ] && [ "$NOTIFY" = "1" ] && [ $((now - last)) -ge 21600 ]; then
+            echo "$now" > eufy_state/swb_fallback_at
+            (cd app && python -c "from run_ping import ping; ping('❌ SwitchBot オフラインの見張りが落ちました（kds-runner お掃除ロボ見張り）。AIに「SwitchBotの見張りのログ見て」', bot_id='12789558')")
+          fi
+          exit 0
       # 予備の失敗通知：本体が「知らせた／わざと黙った」の印（fail_handled）を置かずに落ちたとき
       # （読み込みの失敗・部品不足・LINEワークスへ送れない など）だけ、apotool の lw_notify.yml で失敗通知Botへ。
       # 続くときは6時間に1回（最後に送った時刻を eufy_state/fallback_at に残し、キャッシュで引き継ぐ）

@@ -44,6 +44,8 @@ RULES = [
     (re.compile(r"(No\.\s*)\d{2,}"), r"\1●●●●"),
     (re.compile(r"patient[_ ]?id[\"']?\s*[:=]\s*[\"']?\d+", re.I), "patient_id=●●●●"),
     (re.compile(_NAME + r"(様|さん|氏|先生)(?![式々])"), r"●●●\1"),
+    # LINE WORKS のスタッフID（asukasama23@ovalcourtdental など）。KEEP の行でも伏せる（2026-12-08）
+    (re.compile(r"[\w.+-]+@ovalcourtdental"), "●●●@ovalcourtdental"),
     (re.compile(r"0\d{1,4}-\d{2,4}-\d{3,4}"), "●●-●●●●-●●●●"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}"), "●●●@●●●"),
     (re.compile(r"(19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\s*(生|生まれ)"), "●●●●年●月●日生"),
@@ -54,7 +56,7 @@ RULES = [
 ]
 
 # KEEP に当たる行でも、この番号までは必ず伏せる（氏名・カルテ番号・patient_id）
-ALWAYS = 4
+ALWAYS = 5
 
 
 def _build_names():
